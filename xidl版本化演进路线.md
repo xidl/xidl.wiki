@@ -90,9 +90,9 @@
 
 **怎么做**：
 
-1. Rust 模型和 rust-axum 传输层改为接收已经算好的线上名，每个字段、每个枚举成员输出一个明确的 `#[serde(rename = "...")]`，删掉 `serde_rename_all_from_annotations` 这条路径。
+1. Rust 模型和 rust-axum 传输层改为接收已经算好的线上名。线上名和 Rust 标识符不同时，输出一个明确的 `#[serde(rename = "...")]`；删掉 `serde_rename_all_from_annotations` 这条路径。PR #330 的提交 `650f8bc0` 已经改好了 rust-axum 传输层（结构体字段和枚举成员），Rust 模型的结构体、枚举、异常三处还要改。
 2. 传输层不输出 `@skip` 字段。
-3. 在 `xidl-parser` 里加一条检查：同一类型在同一个版本里出现两个相同的线上名就报错。没有版本的契约当作只有一个版本来检查。
+3. 在 `xidl-parser` 里加一条检查：同一类型在同一个版本里出现两个相同的线上名就报错。没有版本的契约当作只有一个版本来检查。PR #330 的 `versioning/claims.rs` 已有这条检查，但它只在有版本枚举时运行，还依赖时间线，要在 HIR 或 `rest_hir` 的校验阶段另加一个调用点。
 4. 字段缺省时一律不写这个键；读取时把 `null` 当作缺省接受。Go 停止写出 `null`。
 5. 在 `http.mdx` 里写明“只有一个非 `@flatten` 的 `@body` 参数时，请求体要不要多包一层”的规则。
 
@@ -112,7 +112,7 @@ struct Item {
 
 - 一份共享的 hurl 测试覆盖 `@rename`、`@rename_all`、`@skip`、缺省字段、枚举命名和单个 `@body` 的包裹规则，在 rust、go、ts 上都通过。
 - “两个字段同名”的测试用例报出新的错误。
-- 生成物快照的变化只是 `rename_all` 被替换成逐字段的 `rename`。
+- 生成物快照的变化只有两类：`rename_all` 被替换成逐字段的 `rename`；Go 不再为缺省字段写 `null`。
 
 这一项的前几步（Rust 改用 `effective_wire_name`、传输层对齐、补两条测试、写明 `@body` 规则）是维护者在 [#321](https://github.com/xidl/xidl/issues/321) 里已经同意的第一步。
 
@@ -175,7 +175,9 @@ error: unknown annotation `@remvoed`
   1. 这个信息存进 `rest_hir` 的强类型元数据，不合成新的 pragma，外部插件收到的数据结构不变。
   2. 版本 V 的 OpenAPI 加上这个请求头：取值只有 `V`，非必填。每个响应也声明这个头，表示服务端回显实际使用的版本。
   3. 生成的客户端（先做 TypeScript 和 Rust）每个请求都自动带上自己的版本号，并把它导出成常量。
-  4. 版本请求头和某个操作已声明的参数重名时报错。
+  4. 请求头名必须是合法的 HTTP 名字（RFC 7230 token）。
+  5. 某个操作的请求头参数和版本请求头同名时报错，比较时不区分大小写，因为 HTTP 请求头名本身不区分大小写（RFC 9110）。同一个操作里两个只差大小写的请求头参数也报错。
+  6. 双向流走 WebSocket，浏览器的 WebSocket 不能设置自定义请求头。所以 Node 和 Rust 客户端在握手请求里带上版本头；浏览器客户端不带，由服务端用默认版本处理，生成的 TypeScript 客户端在文档里写明这一点。这样不必为了一种传输方式再加一种写法。
 
 **明确不做**：服务端怎样决定一个请求按哪个版本处理，比如请求头、SDK 默认值、账户默认值之间的优先级、`current` 这类别名、旧的请求头名、拒绝未知版本。这些是应用运行时的事，第 5 项生成的入口直接接收“已经确定的版本”。
 
@@ -190,7 +192,8 @@ error: unknown annotation `@remvoed`
 
 - 每份版本文档都有这个请求头和响应头。
 - 生成的 TS、Rust 客户端每个请求都带版本号，用 hurl 断言。
-- 重名的测试用例报错。
+- 重名的测试用例报错，包括大小写不同的情况；不合法的请求头名报错。
+- Node 和 Rust 的 WebSocket 客户端在握手时带版本头。
 - 没有版本化的契约输出逐字节不变。
 
 ### 4. 冻结已发布版本，比较两个版本的差异（[#334](https://github.com/xidl/xidl/issues/334)）
@@ -204,14 +207,16 @@ error: unknown annotation `@remvoed`
 **怎么做**：
 
 1. **规范化**：生成每个版本的文档，然后做这几件事：
-   - 去掉 `description`、`summary`、`example`、`deprecated`；
+   - 去掉 `description`、`summary`、`example`、`examples`、`deprecated`。只在 OpenAPI 关键字的位置去掉，也就是结构、操作、参数、响应这些对象自己的字段；不进入 `properties` 这种以名字为键的表，否则业务里叫 `description` 的字段也会被删；
    - 去掉 `servers`，它是部署信息；
    - 去掉 `openapi` 字段，即 OpenAPI 规范自己的版本号；
    - 删掉没有被引用的组件；
    - 把集合性质的数组（`required`、`enum`、`tags`）排序，`parameters` 按“位置 + 名字”排序。
 
    对象里的键不用额外排序：xidl 用的 JSON 库（`serde_json`）默认按字母顺序输出键。
-2. **`xidlc version verify <idl>`**：把每个版本规范化后的文档和仓库里提交的副本（`<契约名>.versions/` 目录）比较。不一致就失败，并打印结构差异（哪个路径、改前、改后）；没有副本的版本标为新版本。
+2. **`xidlc version verify <idl>`**：把每个版本规范化后的文档和仓库里提交的副本（`<契约名>.versions/<版本号>.json`）比较。不一致就失败，并打印结构差异（哪个路径、改前、改后）；没有副本的版本标为新版本。另外两条规则：
+   - 已提交的副本找不到对应的版本，就失败。这能发现已发布版本被删掉，或者版本号被改，例如把 `@rename("2025-06")` 改成 `"2025-07"`。不这样做的话，旧副本会变成没人对应的孤儿，新版本号被当成新版本，检查照样通过。
+   - 新版本只能排在所有已提交版本之后，插到已发布版本前面或调换顺序都会失败。版本顺序记录在 `<契约名>.versions/index.json`。
 3. **`xidlc version verify --update`**：写入新的副本。这是接受改动的唯一方式，改动会作为普通 diff 出现在代码评审里。
 4. **`xidlc version diff <idl> <from> <to>`**：用同样的方法比较两个版本的规范化文档，就是维护者要的比较工具。只列结构差异，不猜测“这是不是改名”。
 
@@ -230,6 +235,8 @@ hint: if this change is intended, run `xidlc version verify --update` and review
 - 只改注释或 `@deprecated`，检查不失败。
 - 新增一个版本，或新增一个只被新版本用到的类型，旧版本的副本保持不变。
 - 规范化结果在 Linux、macOS、Windows 上逐字节相同。
+- 删除已发布版本或改它的版本号，检查失败；新版本插到已发布版本之前或调换顺序，检查失败。
+- 名叫 `description` 或 `summary` 的业务字段不会被规范化删掉。
 - 没写显式路径的操作改名后，派生出的路径变了，检查能发现。
 
 **说明**：转换行为的冻结由第 5 项的“每个版本的标准请求和响应样例”负责，本项只冻结格式。
@@ -416,7 +423,7 @@ interface MessageEvents {
 
 | 提议 | 来源 | 不做的原因 |
 | --- | --- | --- |
-| `@renamedFrom`、`@typeChangedFrom`、`@madeRequired`、`@madeOptional` | [#314](https://github.com/xidl/xidl/issues/314) 正文、[#324](https://github.com/xidl/xidl/issues/324) | 都能用 `@added`、`@removed` 加 `@rename` 表达，维护者已决定不支持；详见 [[版本适配器设计]] 第九节 |
+| `@renamedFrom`、`@typeChangedFrom`、`@madeRequired`、`@madeOptional` | [#314](https://github.com/xidl/xidl/issues/314) 正文、[#324](https://github.com/xidl/xidl/issues/324) | 都能用 `@added`、`@removed` 加 `@rename` 表达，维护者已决定不支持。线上名彻底改名的情况，我们提议了一个不改变存在区间的 `@replaces`，等维护者判断；详见 [[版本适配器设计]] 第九节 |
 | `@fallback`：新增枚举值降级时自动换成某个旧值 | [#324](https://github.com/xidl/xidl/issues/324) | 替旧版客户编造数据，违反“不编造数据”的原则；详见 [[版本适配器设计]] 第九节 |
 | 生成的服务端自己读版本请求头、处理默认版本 | [#324](https://github.com/xidl/xidl/issues/324)、PR [#330](https://github.com/xidl/xidl/issues/330) | 属于应用运行时 |
 | 新建一套“线上表面模型”和改名猜测 | PR [#330](https://github.com/xidl/xidl/issues/330) | 按版本生成的 OpenAPI 已是完整描述；猜测结果没有使用者 |
