@@ -258,7 +258,7 @@ hint: if this change is intended, run `xidlc version verify --update` and review
 - 新版删掉的请求字段，旧客户端还在传时，必须由人在 hook 里明确写 `IGNORED`，生成的代码在写明之前编译不通过；
 - 新增的枚举值或 union 分支，降级给旧版客户时一律走 hook，编译器不替人选替代值。
 
-配对规则、hook 规则、生成的入口函数、分阶段计划和验收标准，见 [[版本适配器设计]] 第三至十一节。第一阶段同时支持 TypeScript（typescript-rest）和 rust-axum，两者分别验收，TypeScript 可以先合入。
+开启前后一个请求经过哪些代码，见 [[版本适配器设计]] 第一节的两张流程图。配对规则、hook 规则、生成的入口函数、分阶段计划和验收标准，见 [[版本适配器设计]] 第三至十一节。第一阶段同时支持 TypeScript（typescript-rest）和 rust-axum，两者分别验收，TypeScript 可以先合入。
 
 ### 6. 跨语言的线上格式一致性测试（[#320](https://github.com/xidl/xidl/issues/320)）
 
