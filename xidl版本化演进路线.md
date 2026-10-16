@@ -52,15 +52,15 @@
 | 序号 | 工作 | issue | 依赖 | 优先级 |
 | --- | --- | --- | --- | --- |
 | 1 | 所有生成器使用同一个线上名和同一条“字段缺省”规则 | [#321](https://github.com/xidl/xidl/issues/321) | 无 | P0 |
-| 2 | 注解拼错或放错位置时报错 | [#332](https://github.com/xidl/xidl/issues/332) | 无 | P0 |
-| 3 | 在 IDL 里声明版本号放在哪个请求头 | [#333](https://github.com/xidl/xidl/issues/333) | 无 | P1 |
-| 4 | 冻结已发布版本，比较两个版本的差异 | [#334](https://github.com/xidl/xidl/issues/334) | 1 | P1 |
-| 5 | 生成版本适配器：一份最新版实现服务所有版本 | [#324](https://github.com/xidl/xidl/issues/324) | 1 | P0 |
+| 2 | 注解检查：独立的 `xidlc lint`，与 LSP 共用一张表 | [#332](https://github.com/xidl/xidl/issues/332) | 无 | P0 |
+| 3 | 在 IDL 里声明版本参数放在哪里（header / query / cookie） | [#333](https://github.com/xidl/xidl/issues/333) | 无 | P1 |
+| 4 | 比较两个版本的差异（`xidlc version diff`）；冻结靠重新生成 + git | [#334](https://github.com/xidl/xidl/issues/334) | 1 | P1 |
+| 5 | 版本变化表 + 版本适配器目标：一份最新版实现服务所有版本 | [#324](https://github.com/xidl/xidl/issues/324) | 1 | P0 |
 | 6 | 跨语言的线上格式一致性测试 | [#320](https://github.com/xidl/xidl/issues/320) | 无 | P1 |
 | 7 | 序列化默认规则文档（union、二进制、64 位整数） | [#335](https://github.com/xidl/xidl/issues/335) | 6 | P2 |
 | 8 | 流式接口的结束与错误 | [#322](https://github.com/xidl/xidl/issues/322) | 6 | P2 |
 | 9 | Webhook：声明推送事件、生成文档与签名工具 | [#323](https://github.com/xidl/xidl/issues/323) | 1 | P1 |
-| 10 | OpenAPI 输出版本可选 | [#336](https://github.com/xidl/xidl/issues/336) | 与 4 同期 | P3 |
+| 10 | OpenAPI 输出版本可选 | [#336](https://github.com/xidl/xidl/issues/336) | 无 | P3 |
 
 推进顺序：
 
@@ -116,31 +116,38 @@ struct Item {
 
 这一项的前几步（Rust 改用 `effective_wire_name`、传输层对齐、补两条测试、写明 `@body` 规则）是维护者在 [#321](https://github.com/xidl/xidl/issues/321) 里已经同意的第一步。
 
-### 2. 注解拼错或放错位置时报错（[#332](https://github.com/xidl/xidl/issues/332)）
+### 2. 注解检查：独立的 `xidlc lint`（[#332](https://github.com/xidl/xidl/issues/332)）
 
 **现在的问题**：注解在很多地方按字符串匹配，匹配不上的就当作普通注解原样传下去（`hir/annotation/convert.rs:189-196`）。
 
 - 把 `@removed` 拼成 `@remvoed`，这个字段就会悄悄出现在所有版本里，已发布的契约被改掉了，却没有任何提示。
 - `@gett(path = "/x")` 会悄悄变成一个默认操作。
 - 大小写规则也不统一：`generate/utils/mod.rs:11` 区分大小写，`rest_hir` 不区分。
+- 编辑器也拦不住：语言服务器（idl-language-server）只有一份手抄的内置注解名单（`src/analysis.rs:681`），只用于补全；“你是不是想写”的提示只针对类型名。
 
-**为什么重要**：版本化完全依靠 `@added`、`@removed` 这几个注解。一个拼写错误就能改掉一个已发布版本，而且所有测试都可能照样通过。
+**怎么做**：检查表放进库，命令和编辑器共用，生成不跑检查。
 
-**用到的已有能力**：`typed_ast::annotation_builtin` 对 IDL 标准注解的解析，HIR 里已有的强类型注解，现有的透传前缀规则（`rust-` / `rust_`、`ts-` / `ts_`，不区分大小写）。
+```text
+xidl-parser::lint      内置注解表（名字、允许的位置、参数形状）+ lint(&TypedAst) -> Vec<Diagnostic>，纯函数
+xidlc lint api.idl     有错误时退出码 1；--deny warnings 把警告也当错误
+idl-language-server    用同一张表做补全和诊断，删掉手抄名单
+xidlc gen              不变，不跑 lint
+```
 
-**怎么做**：
+| 编号 | 级别 | 例子 |
+| --- | --- | --- |
+| `misspelled-annotation` | 错误 | `@remvoed`，提示“你是不是想写 `@removed`” |
+| `misplaced-annotation` | 错误 | `@optional` 写在接口上 |
+| `bad-annotation-args` | 错误 | `@version(in = "body", …)`、`@api_key` 缺 `name` |
+| `unknown-annotation` | 警告 | `@photon_audit`，可能是给插件用的 |
 
-- 在 `xidl-parser` 里放一张内置注解表，记录名字、允许挂在哪种声明上、参数形状，位置在 `annotation_builtin` 和 `convert.rs:146` 之间。
-- 判断规则：
-  - 和某个内置注解名只差一两个字母的，报错，并提示“你是不是想写 xxx”；
-  - 内置注解挂错了位置的，报错；
-  - 其他未知名字只给警告，因为外部插件会通过进程间通信读取它们。
-- 其余地方的字符串匹配改为读取这张表的强类型结果。
+`gen` 不跑 lint，是为了让以后增删规则不影响生成结果。拼写错误靠编辑时标红和 CI 里的 `xidlc lint` 拦住。
 
 **做完的效果**：
 
 ```text
-error: unknown annotation `@remvoed`
+$ xidlc lint messages.idl
+error[misspelled-annotation]: unknown annotation `@remvoed`
   --> messages.idl:12:5
    |
 12 |     @remvoed(ApiVersions::v2026_10)
@@ -149,39 +156,42 @@ error: unknown annotation `@remvoed`
 
 **验收**：
 
-- `@remvoed`、`@gett` 和挂在接口上的 `@optional` 都报错并给出提示。
-- `@photon_audit` 这类无关的未知名字只给警告。
+- `@remvoed`、`@gett` 和挂在接口上的 `@optional` 都报错，`@photon_audit` 只给警告。
 - 现有生成物快照逐字节不变。
 - 删掉重复的 HTTP 方法和生命周期注解字符串匹配。
+- 语言服务器对同一个文件给出和 `xidlc lint` 相同的诊断。
 
-### 3. 在 IDL 里声明版本号放在哪个请求头（[#333](https://github.com/xidl/xidl/issues/333)）
+### 3. 在 IDL 里声明版本参数放在哪里（[#333](https://github.com/xidl/xidl/issues/333)）
 
-**现在的问题**：一份版本化契约会为每个版本生成一份 OpenAPI，但没有任何地方说明客户端该怎样告诉服务端自己要哪个版本。所以每份 OpenAPI 都缺了版本请求头，生成的客户端也不会自动带上版本号。为 `2026-07` 生成的客户端可能在不知情的情况下按别的版本和服务端通信。
+**现在的问题**：一份版本化契约会为每个版本生成一份 OpenAPI，但没有任何地方说明客户端该怎样告诉服务端自己要哪个版本。所以每份 OpenAPI 都缺了版本参数，生成的客户端也不会自动带上版本号。
 
-**用到的已有能力**：`@version` 枚举和它成员上的 `@rename` 值、`rest_hir` 的参数模型。
+**怎么做**：给 `@version` 加两个参数，写法和规则照搬已有的 `@api_key`：
 
-**怎么做**：
+```idl
+@version(in = "header", name = "Photon-Version")
+enum ApiVersions { @rename("2026-07") v2026_07, @rename("2026-10") v2026_10 };
 
-- 给现有的 `@version` 注解加一个可选参数，不新增注解名：
+// 也可以
+@version(in = "query",  name = "api_version")
+@version(in = "cookie", name = "api_version")
+```
 
-  ```idl
-  @version(header = "Photon-Version")
-  enum ApiVersions { @rename("2026-07") v2026_07, @rename("2026-10") v2026_10 };
-  ```
+- `in` 和 `name` 都必填，`in` 只能是 `header`、`query`、`cookie`。xidl 的注解参数没有默认位置，`@api_key(in = …, name = …)` 也是两个都必填（`rest_hir/semantics/security/mod.rs:145`）。
+- rust-axum、go-rest、typescript-rest、openapi 已经支持 `@api_key` 的这三个位置，版本参数复用同一套处理。
+- 只写 `@version`、不写参数：契约不声明版本放在哪，SDK 和 OpenAPI 都不带，由应用自己决定。
 
-  现在给 `@version` 加任何参数都会报 `MalformedVersionMarker` 错误（`versioning/lifecycle/availability.rs:185`）。这一项让 `header` 成为它唯一合法的参数，其余参数仍然报错。
-- 为什么不能用已有写法表达：`@header` 只能用在单个参数上，`@api_key(in = "header")` 表示的是认证，而这里要的是“所有操作共享的版本请求头”。
-- 生成规则：
-  1. 这个信息存进 `rest_hir` 的强类型元数据，不合成新的 pragma，外部插件收到的数据结构不变。
-  2. 版本 V 的 OpenAPI 加上这个请求头：取值只有 `V`，非必填。每个响应也声明这个头，表示服务端回显实际使用的版本。
-  3. 生成的客户端（先做 TypeScript 和 Rust）每个请求都自动带上自己的版本号，并把它导出成常量。
-  4. 请求头名必须是合法的 HTTP 名字（RFC 7230 token）。
-  5. 某个操作的请求头参数和版本请求头同名时报错，比较时不区分大小写，因为 HTTP 请求头名本身不区分大小写（RFC 9110）。同一个操作里两个只差大小写的请求头参数也报错。
-  6. 双向流走 WebSocket，浏览器的 WebSocket 不能设置自定义请求头。所以 Node 和 Rust 客户端在握手请求里带上版本头；浏览器客户端不带，由服务端用默认版本处理，生成的 TypeScript 客户端在文档里写明这一点。这样不必为了一种传输方式再加一种写法。
+| `in` | OpenAPI | 生成的 SDK | 与操作参数重名检查 | 响应 | 浏览器 WebSocket |
+| --- | --- | --- | --- | --- | --- |
+| header | `in: header` 参数 | 每个请求带请求头 | 不区分大小写 | 响应头写本版本的值 | 浏览器不能设置，走服务端默认版本 |
+| query | `in: query` 参数 | 每个请求带 `?api_version=…` | 区分大小写 | 不回显 | 能带，握手 URL 里就有 |
+| cookie | `in: cookie` 参数 | Node / Rust 写 `Cookie` 头；浏览器由应用设置 cookie | 区分大小写 | 不回显 | 浏览器自动带上已有 cookie |
 
-**明确不做**：服务端怎样决定一个请求按哪个版本处理，比如请求头、SDK 默认值、账户默认值之间的优先级、`current` 这类别名、旧的请求头名、拒绝未知版本。这些是应用运行时的事，第 5 项生成的入口直接接收“已经确定的版本”。
+**明确不做**：
 
-**做完的效果**：2026-07 的 OpenAPI 里每个操作都多出：
+- 路径和请求体。用路径区分版本，等于每个版本是不同的 URL，在网关或路由前缀上做；请求体不是参数位置。
+- 服务端怎样决定一个请求按哪个版本处理，比如参数、SDK 默认值、账户默认值之间的优先级，`current` 这类别名，拒绝未知版本。这些是应用运行时的事，由网关或入口代码分流（见 [[版本适配器设计]] 第一节的流程图）。生成的服务端在响应头里写自己的版本值，不抄请求里的值。
+
+**做完的效果**：`in = "header"` 时，2026-07 的 OpenAPI 里每个操作都多出：
 
 ```json
 { "name": "Photon-Version", "in": "header", "required": false,
@@ -190,56 +200,57 @@ error: unknown annotation `@remvoed`
 
 **验收**：
 
-- 每份版本文档都有这个请求头和响应头。
-- 生成的 TS、Rust 客户端每个请求都带版本号，用 hurl 断言。
-- 重名的测试用例报错，包括大小写不同的情况；不合法的请求头名报错。
-- Node 和 Rust 的 WebSocket 客户端在握手时带版本头。
-- 没有版本化的契约输出逐字节不变。
+- 三种位置下，每份版本文档都在对应位置有这个参数。
+- 生成的 TS、Rust 客户端每个请求都带版本号，用 hurl 断言，每种位置一个场景。
+- `in = "body"`、只写 `in` 或只写 `name` 都报错；重名（含大小写不同的请求头）报错；不合法的请求头名报错。
+- 没有版本化的契约、以及不带参数的 `@version`，输出逐字节不变。
 
-### 4. 冻结已发布版本，比较两个版本的差异（[#334](https://github.com/xidl/xidl/issues/334)）
+### 4. 比较两个版本的差异（[#334](https://github.com/xidl/xidl/issues/334)）
 
-**现在的问题**：版本一旦发布，它的线上格式就不能再变。但改一个共享类型、一条路由或一个注解，都可能悄悄改变旧版本的裁剪结果，没有任何信号。维护者在 [#314](https://github.com/xidl/xidl/issues/314) 里也要求提供一个比较两个版本的工具。
+**现在的问题**：版本一旦发布，它的线上格式就不能再变。但改一个共享类型、一条路由或一个注解，都可能悄悄改变旧版本的裁剪结果。维护者也要求提供一个给人看的工具，比较两个版本的差异。
 
-**思路**：按版本生成的 OpenAPI 本来就是这个版本线上格式的完整描述。冻结检查不另建一套模型，直接比较“规范化后的 OpenAPI 文档”。这样生成器以后支持了什么，检查的范围就自动覆盖什么。
+**冻结不需要新命令**。生成是确定的，重新生成一次再让 git 看有没有变化，就是冻结检查；接受改动就是一次普通的、经过评审的提交：
 
-**用到的已有能力**：按版本裁剪、OpenAPI 和 OpenRPC 生成器。
-
-**怎么做**：
-
-1. **规范化**：生成每个版本的文档，然后做这几件事：
-   - 去掉 `description`、`summary`、`example`、`examples`、`deprecated`。只在 OpenAPI 关键字的位置去掉，也就是结构、操作、参数、响应这些对象自己的字段；不进入 `properties` 这种以名字为键的表，否则业务里叫 `description` 的字段也会被删；
-   - 去掉 `servers`，它是部署信息；
-   - 去掉 `openapi` 字段，即 OpenAPI 规范自己的版本号；
-   - 删掉没有被引用的组件；
-   - 把集合性质的数组（`required`、`enum`、`tags`）排序，`parameters` 按“位置 + 名字”排序。
-
-   对象里的键不用额外排序：xidl 用的 JSON 库（`serde_json`）默认按字母顺序输出键。
-2. **`xidlc version verify <idl>`**：把每个版本规范化后的文档和仓库里提交的副本（`<契约名>.versions/<版本号>.json`）比较。不一致就失败，并打印结构差异（哪个路径、改前、改后）；没有副本的版本标为新版本。另外两条规则：
-   - 已提交的副本找不到对应的版本，就失败。这能发现已发布版本被删掉，或者版本号被改，例如把 `@rename("2025-06")` 改成 `"2025-07"`。不这样做的话，旧副本会变成没人对应的孤儿，新版本号被当成新版本，检查照样通过。
-   - 新版本只能排在所有已提交版本之后，插到已发布版本前面或调换顺序都会失败。版本顺序记录在 `<契约名>.versions/index.json`。
-3. **`xidlc version verify --update`**：写入新的副本。这是接受改动的唯一方式，改动会作为普通 diff 出现在代码评审里。
-4. **`xidlc version diff <idl> <from> <to>`**：用同样的方法比较两个版本的规范化文档，就是维护者要的比较工具。只列结构差异，不猜测“这是不是改名”。
-
-**做完的效果**：有人不小心把一个共享类型的字段改成必填：
-
-```text
-$ xidlc version verify api.idl
-error: released version 2026-07 changed
-  components.schemas.Message.required: + "thread_id"
-hint: if this change is intended, run `xidlc version verify --update` and review the diff
+```sh
+xidlc gen --out-dir api/versions openapi api.idl
+git diff --exit-code api/versions
 ```
+
+版本化指南写明这个做法。xidl 要保证的只有一条：多次生成、不同平台生成，输出逐字节相同。
+
+**怎么做 diff**：比较格式化后的两个版本的 IDL，而不是 OpenAPI，因为 IDL 才是人写、人读的东西。
+
+1. 用现有的按版本裁剪，分别得到两个版本的定义。
+2. 把裁剪结果打印回 IDL 文本。现在没有这个打印器（`xidlc fmt` 只能格式化已有的源文本），要新写。
+3. 两份文本都过一遍 `format_idl_source`，格式差异不会混进结果。
+4. 用 [`similar`](https://github.com/mitsuhiko/similar) 输出统一 diff，不自己写算法。
+
+**做完的效果**：
+
+```diff
+$ xidlc version diff v2 v3 api.idl
+--- api.idl @ v2 (2026-04)
++++ api.idl @ v3 (2026-07)
+ struct Message {
+   string id;
+   Sender sender;
+-  string text;
++  string body;
+ };
+ interface Messages {
+   @post(path = "/messages") Message send(@body Message m);
+-  @get(path = "/messages/export") string export_csv();
+ };
+```
+
+参数是两个版本加 IDL 文件，不用 `--from` / `--to`。没有差异时退出码 0，有差异时 1，和 `diff` 一致。同样的信息有一份给机器读的版本，即第 5 项的版本变化表。
 
 **验收**：
 
-- 已发布版本发生以下任一改动，检查都失败：类型、可选性、路由、状态码、参数位置、认证方式。
-- 只改注释或 `@deprecated`，检查不失败。
-- 新增一个版本，或新增一个只被新版本用到的类型，旧版本的副本保持不变。
-- 规范化结果在 Linux、macOS、Windows 上逐字节相同。
-- 删除已发布版本或改它的版本号，检查失败；新版本插到已发布版本之前或调换顺序，检查失败。
-- 名叫 `description` 或 `summary` 的业务字段不会被规范化删掉。
-- 没写显式路径的操作改名后，派生出的路径变了，检查能发现。
-
-**说明**：转换行为的冻结由第 5 项的“每个版本的标准请求和响应样例”负责，本项只冻结格式。
+- 能看出两个版本之间增删改的成员、操作、路由和参数位置。
+- 只改源文件的空白、换行、注释位置，diff 不变。
+- 打印出的 IDL 再解析，得到同样的定义。
+- 版本化指南写明“重新生成 + `git diff`”的冻结做法。
 
 ### 5. 生成版本适配器：一份最新版实现服务所有版本（[#324](https://github.com/xidl/xidl/issues/324)）
 
@@ -247,7 +258,12 @@ hint: if this change is intended, run `xidlc version verify --update` and review
 
 **现在的问题**：每个版本是一个独立的服务端接口。`bdd/boilerplate/versioned_rest/rust/src/main.rs` 为 v1、v2 各写一份实现，分别挂在两个端口上。支持三个版本就要维护三份业务代码。
 
-**目标**：业务只实现最新版。编译器为每个旧版本生成升级、降级转换：
+**分两层**（2026-10-16 与维护者确认）：“一份最新版 + hook”只是一种用法，不该由编译器强加。
+
+- **核心只给事实**：`xidlc gen version-map api.idl` 输出一份与语言无关的版本变化表，记录相邻两个版本之间加了、删了、变了什么；同一份内容也通过 `props.version_map` 交给所有生成器和外部插件。格式见 [[版本适配器设计]] 第二节。
+- **适配器是独立的生成目标**：`rust-axum-adapters`、`typescript-rest-adapters` 读这份表生成下面说的转换代码。不用就不跑，`rust-axum`、`typescript-rest` 的输出完全不变。以后 Go、Python 各加一个 `<目标>-adapters`。
+
+**目标**：选择这种用法时，业务只实现最新版。适配器目标为每个旧版本生成升级、降级转换：
 
 - 能机械完成的部分直接生成；
 - 需要判断的部分生成必须由人实现的 hook；
@@ -305,7 +321,7 @@ hint: if this change is intended, run `xidlc version verify --update` and review
 | union | 所有语言统一一种编码；其他编码要么写明保留，要么删除 |
 | 缺省的可选字段 | 已由第 1 项确定：不写这个键；读取时接受 `null`。这里补记录 |
 | `sequence<octet>`（二进制） | base64 字符串 |
-| `long long`（64 位整数） | JSON 数字 |
+| `long long`（64 位整数） | JSON 数字；JavaScript 超过 2^53 会丢精度，这是平台差异，不由 xidl 解决。需要精确大数时，契约里声明为 `string`，由应用自己解析 |
 
 实现方式采用维护者在 [#321](https://github.com/xidl/xidl/issues/321) 的建议：
 
@@ -417,7 +433,9 @@ interface MessageEvents {
 
 **验收**：流式用例在两个版本下各有一份快照；不传参数时，即使契约里有流，输出也是 3.1。
 
-这会改变已有流式契约的输出，属于破坏性变更，所以和第 4 项同期发布，冻结副本只需更新一次。
+这会改变已有流式契约的输出（重新生成后从 3.2.0 变回 3.1.0），属于破坏性变更，要在发布说明里写明，想保持原样的人加 `--oas-version 3.2`。
+
+**为什么默认 3.1**：维护者指出“3.2 才支持流”。准确地说，3.1 也能写流式响应，只是没有标准字段描述单条消息的结构；3.2 的 `itemSchema` 补上了这一点。而截至 2026 年 10 月，openapi-generator 读到 3.2 文档会直接报错（[swagger-parser#2248](https://github.com/swagger-api/swagger-parser/issues/2248)），IntelliJ 不支持 3.2，约 50 个工具里只有 15 个声明支持（[API Evangelist](https://apievangelist.com/2026/10/09/a-year-after-openapi-3-2-most-api-tooling-cannot-read-it/)）。默认值是否改为 3.1，正在 #336 等维护者确认。
 
 ## 四、考虑过但不做的事
 
