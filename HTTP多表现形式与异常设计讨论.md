@@ -1,5 +1,8 @@
 # HTTP 多表现形式与异常设计讨论
 
+> **阅读边界（2026-10-29）：** 本页保留早期方案讨论，不作为当前语法参考。文中的 `@http_response`、`@status` 等候选写法未由本页证明有效。当前 HTTP 已支持 `exception`、`raises`、异常状态码、响应头及 cookie；参见 [HTTP 异常语料](https://github.com/xidl/xidl/blob/51e50cc0e7feade9cb132da8a7123bc59b58f643/bdd/features/data/http_exceptions.idl)。Webhook 的当前提案另见 [[Webhook-薄标记与HTTP复用-FRD]]。
+
+
 本文档原味记录关于 XIDL 在 HTTP 内容协商（Representation Switching / Issue #296）与条件请求/异常响应头（Issue #294）上的技术探讨全过程。
 
 ---
@@ -519,7 +522,7 @@ OMG IDL 原生就具备 `exception` 关键字和方法签名上的 `raises` 语�
 在 XIDL 当前的代码库中，语法解析层其实**已经支持了 `exception` 和 `raises`**：
 - AST 层面：`xidl-parser/src/typed_ast/exception_dcl.rs` 已经定义了 `ExceptDcl`；
 - HIR 层面：`xidl-parser/src/hir/exception_dcl.rs` 与方法属性上的 `raises` 已经存在；
-- **现状差距**：目前 `rest_hir`、`openapi` 和 `rust-axum` 在处理 HTTP 映射时，直接忽略了 `raises`，错误通道被硬编码为通用的 `xidl_rust_axum::Error`。
+- **该项已实现**：当前 `rest_hir`、OpenAPI 与 Rust Axum 已投影 `raises` 和声明异常；下文保留最初提案供追溯，实际输出参见 `http_exceptions` 语料。
 
 #### 二、 如何用 `exception` 彻底解决 #294？
 
