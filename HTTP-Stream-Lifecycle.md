@@ -98,8 +98,9 @@ SDK。旧裸行不会作为兼容分支继续接受。
 不代表所有生成目标实现所有 codec 组合。Raw byte 的 EOF
 仍表示字节流结束。WebSocket 有独立 close 协议。
 
-[#320](https://github.com/xidl/xidl/issues/320)
-继续负责其它跨目标值校验差异；[#324](https://github.com/xidl/xidl/issues/324)
+[#320](https://github.com/xidl/xidl/issues/320) 的跨目标值校验与实际 OpenAPI
+验收一并在 PR #455 完成，见
+[[Cross-Target-Wire-Conformance]]；[#324](https://github.com/xidl/xidl/issues/324)
 的帧版本转换不在此实现。OpenAPI 规范选择由已完成的
 [#336](https://github.com/xidl/xidl/issues/336) /
 [#352](https://github.com/xidl/xidl/pull/352) 负责。
