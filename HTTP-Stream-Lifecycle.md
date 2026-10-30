@@ -1,7 +1,7 @@
 # HTTP Stream Lifecycle
 
-状态：设计提案，随 [#322](https://github.com/xidl/xidl/issues/322) 的 Draft PR
-评审。
+实现：[PR #455](https://github.com/xidl/xidl/pull/455)，对应
+[#322](https://github.com/xidl/xidl/issues/322)。
 
 目标：让客户端区分正常完成、业务失败、主动取消和传输中断；同一操作声明的异常，在首个输出前后保持同一类型与
 JSON 契约。
@@ -48,6 +48,8 @@ HTTP status + JSON      terminal error {status, body}
 - SSE complete 使用 data 行，确保符合标准的 SSE 消费者也能分派该事件。
 - error 使用操作异常的 HTTP status 和投影后的 JSON body；无 body 异常在帧内使用
   null。
+- 状态码沿用现有 HTTP 异常的 300–599 范围，包括无 body 的 304；首项前返回普通
+  HTTP 响应，首项后由 error 帧携带该状态码。
 - complete 或 error 只能结束一次；之后的字节不再产生业务项。
 - 没有完整终止帧的 EOF、损坏帧或网络断开是 Interrupted，不能冒充正常 EOF。
 - 序列化首项失败时返回 HTTP 错误；首项之后序列化失败时发送 runtime error
