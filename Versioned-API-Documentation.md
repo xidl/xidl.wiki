@@ -18,14 +18,16 @@ migrations.
 
 ## Primitives, from compilation to page
 
-| Primitive           | Responsibility                                             | Composition and stability                                               |
-| ------------------- | ---------------------------------------------------------- | ----------------------------------------------------------------------- |
-| Compilation input   | Supply all compilation units in one generation request     | Opt-in generator property; reusable by any compilation-scoped generator |
-| Contract projection | Supply each selected version and existing semantic input   | Reuses HIR and version-map; no second parser or lifecycle interpreter   |
-| Published page      | One identity, version, title, Markdown body and references | Shared source for HTML, Markdown, navigation and AI output              |
-| Change fact         | Added, Removed or Changed with old/new contract evidence   | Separate from compatibility assessment and author prose                 |
-| Release note        | Author-supplied explanation and explicit review            | Joins a unit and adjacent version pair; never invents migrations        |
-| Site assembly       | Resolve links and emit a deterministic artifact set        | One final assembly per compilation; rejects duplicate page identities   |
+| Primitive           | Responsibility                                             | Composition and stability                                                     |
+| ------------------- | ---------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| Compilation input   | Supply all compilation units in one generation request     | Opt-in generator property; reusable by any compilation-scoped generator       |
+| Contract projection | Supply each selected version and existing semantic input   | Reuses HIR and version-map; no second parser or lifecycle interpreter         |
+| Published page      | One identity, version, title, Markdown body and references | Shared source for HTML, Markdown, navigation and AI output                    |
+| Change fact         | Added, Removed or Changed with old/new contract evidence   | Separate from compatibility assessment and author prose                       |
+| Source excerpt      | Select the real declaration for a published subject        | Reuses projected HIR and IdlPrinter; removes only known version wrappers      |
+| Published OpenAPI   | Package one API unit/version for interactive exploration   | Same publication closure, self-contained references and selected wire version |
+| Release note        | Author-supplied explanation and explicit review            | Joins a unit and adjacent version pair; never invents migrations              |
+| Site assembly       | Resolve links and emit a deterministic artifact set        | One final assembly per compilation; rejects duplicate page identities         |
 
 These boundaries are composable, general-purpose, orthogonal and stable. The
 compilation input contains no site framework. A page contains no compiler
@@ -54,13 +56,13 @@ references, navigation, search and AI indexes. A manifest directory or several
 explicit IDL inputs use the same path. No per-file website or site-merging phase
 is needed. The manifest owns the input set; `xidl-http-docs.toml` owns
 publication settings. These remain separate responsibilities rather than adding
-HTTP fields to the language's library manifest.
+HTTP fields to the language's library manifest. The plugin reads
+`XIDL_HTTP_DOCS_CONFIG`, or `xidl-http-docs.toml` in its working directory.
+Manifest selection does not implicitly select publication settings.
 
-The runnable
-[manifest example](https://github.com/xidl/xidl/blob/feat/versioned-api-docs/examples/documentation/xidl.toml)
-contains billing and payments API roots. Payments imports the billing v2 payment
-model; the single site retains billing's v1/v2 comparison and shared model
-references.
+The runnable [manifest example](https://github.com/xidl/xidl/blob/feat/versioned-api-docs/examples/documentation/xidl.toml) contains
+billing and payments API roots. Payments imports the billing v2 payment model;
+the single site retains billing's v1/v2 comparison and shared model references.
 
 Each compilation unit has a logical identity, explicit-root ownership, import
 timeline metadata, version-map facts and typed per-version inputs. Machine paths
@@ -102,10 +104,10 @@ typography: white background, blue accent, grouped sidebar, current-page state
 and mobile navigation. Follow the
 [Stripe changelog](https://docs.stripe.com/changelog) pattern of version
 headings and a scan-friendly change table. Use native expandable before/after
-panels and wire schemas. The overview starts with version comparisons; tables
-show earlier and later contract summaries. Version menus retain logical
-reference identity, and each reference links back to its related changes.
-Markdown and HTML consume the same page facts.
+panels and compiler-rendered IDL declarations. The overview starts with version
+comparisons; tables show earlier and later contract summaries. Version menus
+retain logical reference identity, and each reference links back to its related
+changes. Markdown and HTML consume the same page facts.
 
 The generator emits a Starlight project instead of maintaining a browser app.
 The packaged `frontend/` scaffold contains Astro configuration, pinned pnpm
@@ -116,13 +118,46 @@ build during Cargo installation. Node.js 24+ and pnpm 11+ build the emitted
 site.
 
 Rust projects canonical Markdown links into browser routes through the Markdown
-AST, preserving queries, fragments, external links and source code. Explicit
-slugs preserve case and leading-underscore declarations. Heading IDs use the
-same GitHub slug contract as Astro; smart punctuation is disabled to preserve
-source text. Author HTML is literal, heading HTML attributes are removed, and
-content stays Markdown rather than executable MDX. Full schemas use native
-expandable details and framework line markers; copying preserves original JSON.
-Raw Markdown and AI files live under `public/` and are copied into `dist/`.
+AST, preserving queries, fragments, external links and source code. Browser
+links retain the current serving origin and configured deployment subpath, so
+local preview navigation works with absolute production URLs. Canonical raw
+Markdown and AI indexes retain the configured publication origin. Explicit slugs
+preserve case and leading-underscore declarations. Heading IDs use the same
+GitHub slug contract as Astro; smart punctuation is disabled to preserve source
+text. Author HTML is literal, heading HTML attributes are removed, and content
+stays Markdown rather than executable MDX. IDL declarations use native
+expandable details and framework line markers; copying preserves the canonical
+IDL source. The compiler-owned IdlPrinter renders projected HIR directly,
+retaining business modules and interface ownership while removing only the
+selected version wrapper. A missing declaration is explicit; identical source
+says No IDL changes, including a newly reachable existing type. Raw Markdown and
+AI files live under `public/` and are copied into `dist/`.
+
+Each published API unit/version also receives a self-contained OpenAPI download
+and an official Scalar Starlight playground. The renderer uses the same selected
+operations, used security schemes and reachable model closure as reference
+pages; imports become local component references. Exclusions also remove unused
+tags. Schema traversal distinguishes user-defined property names from literal
+examples, defaults and enums. The selected wire version is the playground's
+parameter default; unversioned APIs do not acquire another API's version header.
+
+The pinned Scalar browser bundle and MIT license are copied from the installed
+package during pnpm build. The site disables proxy, agent, telemetry, external
+fonts and persisted authentication. API requests occur only when a reader sends
+a request; the API must permit the site's origin through CORS. Starlight route
+middleware retains global API/version navigation on playground pages. A scoped
+style lets Scalar dialogs escape the host content pane's isolation so their
+controls remain accessible above the site header. The existing XIDL Shiki
+grammar is shared by the website and generated IDL comparisons.
+
+Long source lines use Expressive Code's built-in word wrapping; clipboard bytes
+remain unchanged. Scalar secondary text and numeric highlighting use Starlight
+theme tokens to maintain readable contrast across the embedded reference.
+Starlight remains the theme authority. A wrapper preserves its built-in Head and
+loads a small adapter that projects the resolved theme into Scalar's public body
+mode classes. One MutationObserver reconnects after Astro swaps the body; the
+adapter owns no preference storage or API-reference lifecycle. Scalar's
+independent theme toggle is hidden.
 
 The generated file manifest owns source publication; Starlight owns `dist/`.
 After regenerating content, rebuild the site to remove stale HTML and search
@@ -151,20 +186,24 @@ rejects unreviewed changes and missing author impact or upgrade explanations.
 ## Validation
 
 Business BDD uses the real CLI and plugin from an unrelated working directory.
-Three long journeys cover equivalent multi-root inputs; build, browser, search
+Four long journeys cover equivalent multi-root inputs; build, browser, search
 and source copying; narrow/repeat/restore including stale HTML and search;
 invalid notes, examples, exclusions and limits without changing the last
 publication; author HTML, heading attributes and fenced code. Chromium serves
-only local production output and never calls an external API. Owner regression
-tests and snapshots cover semantic envelopes, exclusions, Markdown routing,
-anchors, configuration, output ownership and the distributed scaffold inventory.
-Two read-only reviewers inspect compositions after implementation; the primary
-agent verifies findings and owns all edits. Run the repository gates and report
-baseline exceptions explicitly.
+only local production output. The fourth journey sends real HTTP requests to a
+local fake service: v1/v2 success, a missing record, and an unversioned imported
+model API. It verifies actual headers, response bodies, client-side navigation,
+no automatic API calls and no external resource attempts. Host light/dark/Auto
+changes preserve an open client response and override a conflicting Scalar
+preference without rewriting it. Owner regression tests and snapshots cover
+semantic envelopes, exclusions, Markdown routing, anchors, configuration, output
+ownership and the distributed scaffold inventory. Two read-only reviewers
+inspect compositions after implementation; the primary agent verifies findings
+and owns all edits. Run the repository gates and report baseline exceptions
+explicitly.
 
-See the
-[implementation and acceptance report](https://github.com/xidl/xidl/blob/feat/versioned-api-docs/docs/design/versioned-api-docs-report.md)
-for the primitive assessment, verified business scenarios and remaining limits.
+See the [implementation and acceptance report](https://github.com/xidl/xidl/blob/feat/versioned-api-docs/docs/design/versioned-api-docs-report.md) for
+the primitive assessment, verified business scenarios and remaining limits.
 
 ## References
 
@@ -177,6 +216,13 @@ for the primitive assessment, verified business scenarios and remaining limits.
 - [Starlight](https://starlight.astro.build/)
 - [Tailwind integration](https://starlight.astro.build/guides/css-and-tailwind/)
 - [Expressive Code markers](https://expressive-code.com/key-features/text-markers/)
+- [Expressive Code word wrap](https://expressive-code.com/key-features/word-wrap/)
 - [Astro heading IDs](https://docs.astro.build/en/guides/markdown-content/#heading-ids)
 - [OpenAPI nested-import bug #464](https://github.com/xidl/xidl/issues/464)
 - [Documentation literal bug #465](https://github.com/xidl/xidl/issues/465)
+
+- [Scalar Starlight integration](https://scalar.com/products/api-references/integrations/starlight)
+- [Starlight route middleware](https://starlight.astro.build/guides/route-data/)
+- [Scalar theme variables](https://scalar.com/products/api-references/themes)
+- [Starlight component reuse](https://starlight.astro.build/guides/overriding-components/#reuse-a-built-in-component)
+- [Astro after-swap](https://docs.astro.build/en/guides/view-transitions/#astroafter-swap)
