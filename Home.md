@@ -21,3 +21,4 @@
 - [[HTTP多表现形式与异常设计讨论]]：当前 HTTP 行为、异常与多表现形式的语料入口。
 - [[HTTP-Stream-Lifecycle]]：终态、首项提交边界与操作异常。
 - [[Cross-Target-Wire-Conformance]]：三种 SDK、服务端与生成 OpenAPI 的组合验证。
+- [[TypeScript-Formatter-Integration]]：生成 TypeScript 产物的格式化边界。
