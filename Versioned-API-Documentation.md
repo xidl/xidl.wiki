@@ -84,6 +84,13 @@ unsupported transport projections fail clearly.
 The first transport adapter is HTTP. Non-HTTP contracts must receive an explicit
 unsupported-transport error rather than HTTP-looking documentation.
 
+Declaration documentation uses the compiler's existing `///` comments with
+ordinary Markdown. The compiler collects these comments into shared semantic
+documentation metadata; the HTTP adapter consumes that metadata for reference
+pages and OpenAPI descriptions. Contract comparisons exclude documentation
+metadata. Symbol-reference resolution and JSDoc authoring syntax remain outside
+this implementation.
+
 ## Publication and determinism
 
 Configuration supplies deployment URL, title, operation/type exclusions, release
