@@ -22,3 +22,8 @@
 - [[HTTP-Stream-Lifecycle]]：终态、首项提交边界与操作异常。
 - [[Cross-Target-Wire-Conformance]]：三种 SDK、服务端与生成 OpenAPI 的组合验证。
 - [[TypeScript-Formatter-Integration]]：生成 TypeScript 产物的格式化边界。
+
+## API documentation
+
+- [[Versioned-API-Documentation]]: versioned HTTP reference publication.
+- [[Documentation-Symbol-Links]]: scoped Markdown references to published IDL symbols.
