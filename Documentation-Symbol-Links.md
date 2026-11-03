@@ -1,6 +1,6 @@
 # Documentation symbol links
 
-Status: proposal; approval pending.
+Status: implemented in [Draft PR #479](https://github.com/xidl/xidl/pull/479); design approval pending.
 
 Requirement: [#478](https://github.com/xidl/xidl/issues/478), deferred from the
 [symbol-link discussion in #462](https://github.com/xidl/xidl/pull/462#issuecomment-6594117427).
@@ -66,6 +66,23 @@ The implementation adds no macros, dependencies or test framework. Existing
 owning-crate snapshots and business journeys remain useful at their respective
 rendering and publication boundaries. Acceptance uses the actual compiler and
 plugin followed by a production Starlight build and browser navigation.
+
+## Business acceptance
+
+The actual compiler and plugin passed 29 publication checks covering both API
+versions, bound and explicit imports, unrelated roots, inherited and flattened
+field documentation, unpublished and excluded declarations, Markdown precedence,
+code preservation, OpenAPI source text, idempotent generation and stale-page
+removal. A production Starlight build and 11 Chromium checks confirmed rendered
+links, versioned fields, navigation, clipboard contents and mobile layout with
+no JavaScript errors or failed local resources.
+
+These journeys exposed and corrected nested-link precedence, nested-image
+handling, excluded-operation shadowing and collapsed-reference source spans. Two
+read-only reviewers checked the resulting composition; the main agent verified
+the findings against source and actual generated output. Existing tests retain
+distinct rendering, publication and navigation coverage. This follow-up adds no
+test source files.
 
 ## Sources
 
